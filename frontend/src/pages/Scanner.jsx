@@ -4,6 +4,19 @@ import ScanForm from '../components/Scanner/ScanForm';
 import ScanAnimation from '../components/Scanner/ScanAnimation';
 import ScanReport from '../components/Scanner/ScanReport';
 
+const POLL_INTERVAL_MS = 1500;
+const MAX_POLLS = 30; // ~45s before giving up
+
+async function pollScanResult(jobId) {
+  for (let i = 0; i < MAX_POLLS; i++) {
+    await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
+    const { data } = await scanAPI.status(jobId);
+    if (data.status === 'done') return data.result;
+    if (data.status === 'error') throw new Error(data.error || 'Le scan a échoué');
+  }
+  throw new Error('Le scan prend trop de temps — réessayez plus tard');
+}
+
 export default function Scanner() {
   const [loading, setLoading] = useState(false);
   const [step, setStep]       = useState(0);
@@ -25,13 +38,14 @@ export default function Scanner() {
     }, 1800);
 
     try {
-      const { data } = await scanAPI.scan(url);
+      const { data: job } = await scanAPI.scan(url);
+      const result = await pollScanResult(job.job_id);
       clearInterval(timerRef.current);
       setStep(5);
-      setTimeout(() => { setReport(data); setLoading(false); }, 400);
+      setTimeout(() => { setReport(result); setLoading(false); }, 400);
     } catch (err) {
       clearInterval(timerRef.current);
-      setError(err.response?.data?.detail || 'Backend hors ligne — lancez start_backend.bat');
+      setError(err.response?.data?.detail || err.message || 'Backend hors ligne — lancez start_backend.bat');
       setLoading(false);
     }
   };

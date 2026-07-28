@@ -32,6 +32,7 @@ export const authAPI = {
 
 export const scanAPI = {
   scan:    (url) => API.post('/api/scan', { url, save: false }),
+  status:  (jobId) => API.get(`/api/scan/status/${jobId}`),
   save:    (url, name) => API.post('/api/scan/save', { url, website_name: name }),
   history: ()    => API.get('/api/scans'),
   chat:    (msg) => API.post('/api/chat', { message: msg }),
