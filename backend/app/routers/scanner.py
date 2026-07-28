@@ -1,14 +1,15 @@
 import asyncio
 from urllib.parse import urlparse
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from app.database.connection import get_db
 from app.schemas.scan import ScanRequest, ScanOut, ChatRequest, ChatResponse, ScanHistoryItem
-from app.services.scanner import scan_website
+from app.services.scanner import scan_website, assert_public_host
 from app.services.ssl_checker import check_ssl
 from app.services.ai_report import generate_security_report, chat_response
 from app.core.security import get_current_user
+from app.core.rate_limit import limiter
 from app.models.user import User
 from app.models.website import Website
 from app.models.scan import Scan, Report
@@ -29,6 +30,10 @@ async def _run_full_scan(url: str) -> tuple[dict, dict]:
     Returns (scan_data, ssl_data).
     """
     hostname, port = _extract_hostname(url)
+
+    # Guard both branches before dispatching — check_ssl below bypasses
+    # scan_website's own internal guard since it runs in parallel, not through it.
+    assert_public_host(hostname)
 
     # Both tasks start at the same time — no sequential waiting
     scan_task = scan_website(url)
@@ -59,7 +64,8 @@ async def _no_ssl() -> dict:
 # ── Routes ────────────────────────────────────────────────────────────────────
 
 @router.post("/scan", response_model=ScanOut)
-async def run_scan(req: ScanRequest):
+@limiter.limit("5/minute")
+async def run_scan(request: Request, req: ScanRequest):
     """
     Full security scan: HTTP headers + deep SSL + AI report.
     No auth required — results are not persisted.
@@ -70,6 +76,8 @@ async def run_scan(req: ScanRequest):
 
     try:
         scan_data, ssl_data = await _run_full_scan(url)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Erreur scanner : {str(e)}")
 
@@ -89,7 +97,9 @@ async def run_scan(req: ScanRequest):
 
 
 @router.post("/scan/save")
+@limiter.limit("5/minute")
 async def run_and_save_scan(
+    request: Request,
     req: ScanRequest,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
@@ -99,7 +109,13 @@ async def run_and_save_scan(
     if not url:
         raise HTTPException(status_code=400, detail="URL requise")
 
-    scan_data, ssl_data = await _run_full_scan(url)
+    try:
+        scan_data, ssl_data = await _run_full_scan(url)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Erreur scanner : {str(e)}")
+
     ai_report = generate_security_report(scan_data, ssl_data)
 
     # Upsert website
@@ -164,7 +180,8 @@ def list_scans(
 
 
 @router.post("/chat", response_model=ChatResponse)
-async def chat(req: ChatRequest):
+@limiter.limit("10/minute")
+async def chat(request: Request, req: ChatRequest):
     if not req.message.strip():
         raise HTTPException(status_code=400, detail="Message vide")
     return ChatResponse(response=await chat_response(req.message))
