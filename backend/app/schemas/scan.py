@@ -49,6 +49,17 @@ class ScanOut(BaseModel):
     reachable: bool
 
 
+class ScanJobStarted(BaseModel):
+    job_id: str
+    status: str = "pending"
+
+
+class ScanJobStatus(BaseModel):
+    status: str  # pending | done | error
+    result: Optional[ScanOut] = None
+    error: Optional[str] = None
+
+
 class ScanHistoryItem(BaseModel):
     id: str
     url: str

@@ -1,8 +1,23 @@
+import ipaddress
 import re
+import socket
 from urllib.parse import urlparse
 import httpx
 from app.core.config import settings
 from app.services.ssl_checker import check_ssl
+
+
+def assert_public_host(hostname: str) -> None:
+    """SSRF guard: reject scan targets that resolve to a private/loopback/link-local address."""
+    try:
+        addr_infos = socket.getaddrinfo(hostname, None)
+    except socket.gaierror:
+        raise ValueError(f"Impossible de résoudre l'hôte : {hostname}")
+
+    for info in addr_infos:
+        ip = ipaddress.ip_address(info[4][0])
+        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast or ip.is_unspecified:
+            raise ValueError(f"Cible interne non autorisée : {hostname} ({ip})")
 
 
 # Security headers to check: header_name -> (score_points, label, description)
@@ -39,6 +54,16 @@ async def scan_website(url: str) -> dict:
         "vulnerabilities": [],
         "score": 0,
     }
+
+    try:
+        assert_public_host(hostname)
+    except ValueError as e:
+        result["vulnerabilities"].append({
+            "level": "critical",
+            "title": "Cible non autorisée",
+            "desc": str(e),
+        })
+        return result
 
     # ── Phase 1: HTTP request ──────────────────────────────────────────────
     try:

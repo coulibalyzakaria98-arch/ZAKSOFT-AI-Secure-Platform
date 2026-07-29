@@ -79,6 +79,33 @@ const FALLBACK_DATA = {
   offline: true,
 };
 
+// POST /api/scan returns a job_id immediately; poll /api/scan/status/{id} until done/error.
+async function scanViaPolling(url) {
+  const startRes = await fetch(`${API_BASE}/api/scan`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ url, save: false }),
+    signal: AbortSignal.timeout(10000),
+  });
+  if (!startRes.ok) throw new Error(`start ${startRes.status}`);
+  const { job_id } = await startRes.json();
+
+  const POLL_INTERVAL_MS = 1500;
+  const MAX_POLLS = 20; // ~30s before giving up
+
+  for (let i = 0; i < MAX_POLLS; i++) {
+    await new Promise(resolve => setTimeout(resolve, POLL_INTERVAL_MS));
+    const statusRes = await fetch(`${API_BASE}/api/scan/status/${job_id}`, {
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!statusRes.ok) throw new Error(`status ${statusRes.status}`);
+    const data = await statusRes.json();
+    if (data.status === 'done') return data.result;
+    if (data.status === 'error') throw new Error(data.error || 'scan failed');
+  }
+  throw new Error('scan timeout');
+}
+
 function _apiToDisplay(data) {
   const levelEmoji = { critical: '❌', warning: '⚠️', info: 'ℹ️' };
   const findings = (data.vulnerabilities || []).map(v => ({
@@ -161,14 +188,7 @@ async function startScan() {
   const ANIM_DURATION = 6500; // ms — let animation finish before showing results
 
   // Fire real API call immediately (no await yet)
-  const apiPromise = fetch(`${API_BASE}/api/scan`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ url, save: false }),
-    signal: AbortSignal.timeout(30000),
-  })
-    .then(r => r.ok ? r.json() : Promise.reject(r.status))
-    .catch(() => null); // null = offline / error
+  const apiPromise = scanViaPolling(url).catch(() => null); // null = offline / error
 
   // Wait for both animation AND api (whichever takes longer)
   const [, apiData] = await Promise.all([
