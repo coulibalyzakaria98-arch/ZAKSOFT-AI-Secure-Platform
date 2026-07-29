@@ -10,13 +10,32 @@ const MOCK = [
 export default function Reports() {
   const [scans, setScans] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [isMock, setIsMock] = useState(false);
 
   useEffect(() => {
     scanAPI.history()
-      .then(r => setScans(r.data.length ? r.data : MOCK))
-      .catch(() => setScans(MOCK))
+      .then(r => {
+        const hasReal = r.data.length > 0;
+        setScans(hasReal ? r.data : MOCK);
+        setIsMock(!hasReal);
+      })
+      .catch(() => { setScans(MOCK); setIsMock(true); })
       .finally(() => setLoading(false));
   }, []);
+
+  const downloadPdf = async (scanId) => {
+    try {
+      const { data } = await scanAPI.pdf(scanId);
+      const url = window.URL.createObjectURL(data);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `rapport-securite-${scanId}.pdf`;
+      a.click();
+      window.URL.revokeObjectURL(url);
+    } catch {
+      // no-op — endpoint is authenticated and scoped, a failed download just does nothing
+    }
+  };
 
   const scoreClass = s =>
     s >= 80 ? 'text-green-400 bg-green/8'
@@ -68,7 +87,16 @@ export default function Reports() {
                     </span>
                   </td>
                   <td className="px-4 py-3">
-                    <button className="text-xs text-slate-400 hover:text-cyan transition-colors">Voir →</button>
+                    {isMock ? (
+                      <span className="text-xs text-slate-500">—</span>
+                    ) : (
+                      <button
+                        onClick={() => downloadPdf(s.id)}
+                        className="text-xs text-slate-400 hover:text-cyan transition-colors"
+                      >
+                        PDF ↓
+                      </button>
+                    )}
                   </td>
                 </tr>
               ))}

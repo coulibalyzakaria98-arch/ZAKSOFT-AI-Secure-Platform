@@ -42,3 +42,49 @@ def test_scan_rate_limit_returns_429_after_quota(client):
 def test_chat_requires_nonempty_message(client):
     resp = client.post("/api/chat", json={"message": "   "})
     assert resp.status_code == 400
+
+
+def _register_and_token(client, email):
+    resp = client.post("/api/auth/register", json={
+        "email": email, "password": "pass1234", "full_name": "",
+    })
+    return resp.json()["access_token"]
+
+
+def test_pdf_export_for_saved_scan(client):
+    token = _register_and_token(client, "pdfuser@example.com")
+    headers = {"Authorization": f"Bearer {token}"}
+
+    save = client.post(
+        "/api/scan/save",
+        json={"url": "https://example.com", "website_name": "Example"},
+        headers=headers,
+    )
+    assert save.status_code == 200
+    scan_id = save.json()["scan_id"]
+
+    pdf = client.get(f"/api/scan/{scan_id}/pdf", headers=headers)
+    assert pdf.status_code == 200
+    assert pdf.headers["content-type"] == "application/pdf"
+    assert pdf.content.startswith(b"%PDF")
+
+
+def test_pdf_export_unknown_scan_404(client):
+    token = _register_and_token(client, "pdfuser2@example.com")
+    resp = client.get("/api/scan/does-not-exist/pdf", headers={"Authorization": f"Bearer {token}"})
+    assert resp.status_code == 404
+
+
+def test_pdf_export_scoped_to_owner(client):
+    token_a = _register_and_token(client, "owner-a@example.com")
+    token_b = _register_and_token(client, "owner-b@example.com")
+
+    save = client.post(
+        "/api/scan/save",
+        json={"url": "https://example.com", "website_name": "Example"},
+        headers={"Authorization": f"Bearer {token_a}"},
+    )
+    scan_id = save.json()["scan_id"]
+
+    resp = client.get(f"/api/scan/{scan_id}/pdf", headers={"Authorization": f"Bearer {token_b}"})
+    assert resp.status_code == 404
