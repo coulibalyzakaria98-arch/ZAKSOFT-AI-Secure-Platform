@@ -178,6 +178,19 @@ async def run_and_save_scan(
     return {"message": "Scan enregistré", "scan_id": scan.id, "score": scan.score}
 
 
+def _summarize_vulnerabilities(vulns: list[dict]) -> dict:
+    critical = [v for v in vulns if v.get("level") == "critical"]
+    warning = [v for v in vulns if v.get("level") == "warning"]
+    info = [v for v in vulns if v.get("level") == "info"]
+    top = critical[0]["title"] if critical else (warning[0]["title"] if warning else None)
+    return {
+        "critical_count": len(critical),
+        "warning_count": len(warning),
+        "info_count": len(info),
+        "top_issue": top,
+    }
+
+
 @router.get("/scans", response_model=list[ScanHistoryItem])
 def list_scans(
     db: Session = Depends(get_db),
@@ -200,6 +213,7 @@ def list_scans(
             ssl_valid=s.ssl_valid,
             status=s.status,
             created_at=s.created_at,
+            **_summarize_vulnerabilities(s.vulnerabilities or []),
         )
         for s in scans
     ]
