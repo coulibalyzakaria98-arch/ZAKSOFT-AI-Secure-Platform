@@ -7,13 +7,15 @@ from slowapi.middleware import SlowAPIMiddleware
 from app.core.config import settings
 from app.core.rate_limit import limiter
 from app.database.connection import engine, Base
-from app.routers import auth, scanner, training, dev_assistant
+from app.routers import auth, scanner, training, dev_assistant, websites
+from app.services.scheduler import ensure_started, rehydrate_jobs
 
 # Import all models so SQLAlchemy creates the tables
 import app.models.user      # noqa: F401
 import app.models.website   # noqa: F401
 import app.models.scan      # noqa: F401
 import app.models.training  # noqa: F401
+import app.models.schedule  # noqa: F401
 
 # Create all tables on startup
 Base.metadata.create_all(bind=engine)
@@ -42,6 +44,13 @@ app.include_router(auth.router, prefix="/api")
 app.include_router(scanner.router, prefix="/api")
 app.include_router(training.router, prefix="/api")
 app.include_router(dev_assistant.router, prefix="/api")
+app.include_router(websites.router, prefix="/api")
+
+
+@app.on_event("startup")
+def _start_scheduler():
+    ensure_started()
+    rehydrate_jobs()
 
 
 @app.get("/api/health")

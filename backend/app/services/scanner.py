@@ -1,3 +1,4 @@
+import asyncio
 import ipaddress
 import re
 import socket
@@ -5,6 +6,51 @@ from urllib.parse import urlparse
 import httpx
 from app.core.config import settings
 from app.services.ssl_checker import check_ssl
+
+
+def extract_hostname(url: str) -> tuple[str, int]:
+    if not url.startswith(("http://", "https://")):
+        url = "https://" + url
+    parsed = urlparse(url)
+    return parsed.hostname or "", parsed.port or (443 if parsed.scheme == "https" else 80)
+
+
+async def _no_ssl() -> dict:
+    return {"valid": False, "issuer_org": "N/A", "expiry_days": 0,
+            "protocol": "N/A", "cipher": "N/A", "san_domains": [],
+            "self_signed": False, "error": "HTTP seulement", "issues": []}
+
+
+async def run_full_scan(url: str) -> tuple[dict, dict]:
+    """
+    Run HTTP scan and SSL check in parallel with asyncio.gather.
+    Returns (scan_data, ssl_data). Shared by the manual scan endpoints
+    and the scan scheduler so both go through identical logic.
+    """
+    hostname, port = extract_hostname(url)
+
+    # Guard both branches before dispatching — check_ssl below bypasses
+    # scan_website's own internal guard since it runs in parallel, not through it.
+    assert_public_host(hostname)
+
+    # Both tasks start at the same time — no sequential waiting
+    scan_task = scan_website(url)
+    ssl_task = check_ssl(hostname, port) if port == 443 else _no_ssl()
+
+    scan_data, ssl_data = await asyncio.gather(scan_task, ssl_task)
+
+    # Merge SSL result into scan_data (scanner has a basic ssl field; replace with deep one)
+    scan_data["ssl"] = ssl_data
+
+    # Add SSL-specific vulnerabilities to the main vuln list
+    for issue in ssl_data.get("issues", []):
+        level = "critical" if any(w in issue.lower() for w in ["expiré", "urgent", "invalide", "auto-signé"]) else "warning"
+        vuln = {"level": level, "title": "SSL/TLS", "desc": issue}
+        # Avoid duplicates with basic SSL check already in scan_data
+        if not any(v.get("title") == "SSL/TLS" and v.get("desc") == issue for v in scan_data["vulnerabilities"]):
+            scan_data["vulnerabilities"].insert(0, vuln)
+
+    return scan_data, ssl_data
 
 
 def assert_public_host(hostname: str) -> None:
