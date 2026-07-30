@@ -40,4 +40,16 @@ export const scanAPI = {
   health:  ()    => API.get('/api/health'),
 };
 
+export const trainingAPI = {
+  quizzes:        ()               => API.get('/api/training/quizzes'),
+  quiz:           (quizId)         => API.get(`/api/training/quizzes/${quizId}`),
+  submitQuiz:     (quizId, score, total) =>
+    API.post(`/api/training/quizzes/${quizId}/submit`, { score, total }),
+  phishingSims:   ()               => API.get('/api/training/phishing-simulations'),
+  phishingSim:    (simId)          => API.get(`/api/training/phishing-simulations/${simId}`),
+  submitPhishing: (simId, answer)  =>
+    API.post(`/api/training/phishing-simulations/${simId}/submit`, { answer }),
+  stats:          ()               => API.get('/api/training/stats'),
+};
+
 export default API;
