@@ -4,6 +4,7 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import Sidebar from './components/Layout/Sidebar';
 import Header from './components/Layout/Header';
 import Login from './pages/Login';
+import AcceptInvite from './pages/AcceptInvite';
 import Dashboard from './pages/Dashboard';
 import Scanner from './pages/Scanner';
 import Assistant from './pages/Assistant';
@@ -43,8 +44,9 @@ export default function App() {
     <AuthProvider>
       <BrowserRouter>
         <Routes>
-          <Route path="/login" element={<Login />} />
-          <Route path="/*"     element={<AppLayout />} />
+          <Route path="/login"        element={<Login />} />
+          <Route path="/invite/:token" element={<AcceptInvite />} />
+          <Route path="/*"            element={<AppLayout />} />
         </Routes>
       </BrowserRouter>
     </AuthProvider>

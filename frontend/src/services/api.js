@@ -40,6 +40,15 @@ export const scanAPI = {
   health:  ()    => API.get('/api/health'),
 };
 
+export const teamAPI = {
+  invite:        (email)         => API.post('/api/team/invites', { email }),
+  sentInvites:   ()              => API.get('/api/team/invites'),
+  previewInvite: (token)         => API.get(`/api/team/invites/${token}`),
+  acceptInvite:  (token, payload) => API.post(`/api/team/invites/${token}/accept`, payload),
+  members:       ()              => API.get('/api/team/members'),
+  removeMember:  (membershipId)  => API.delete(`/api/team/members/${membershipId}`),
+};
+
 export const websitesAPI = {
   list: () => API.get('/api/websites'),
   updateSchedule: (websiteId, payload) => API.put(`/api/websites/${websiteId}/schedule`, payload),
