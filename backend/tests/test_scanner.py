@@ -9,6 +9,31 @@ def test_scan_localhost_blocked(client):
     assert resp.status_code == 400
 
 
+def test_list_scans_includes_vulnerability_summary(client):
+    reg = client.post("/api/auth/register", json={
+        "email": "history@example.com", "password": "pass1234", "full_name": "",
+    })
+    token = reg.json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    save = client.post(
+        "/api/scan/save",
+        json={"url": "https://example.com", "website_name": "Example"},
+        headers=headers,
+    )
+    assert save.status_code == 200
+
+    history = client.get("/api/scans", headers=headers)
+    assert history.status_code == 200
+    items = history.json()
+    assert len(items) == 1
+    item = items[0]
+    assert "critical_count" in item
+    assert "warning_count" in item
+    assert "info_count" in item
+    assert item["critical_count"] + item["warning_count"] + item["info_count"] > 0
+
+
 def test_scan_status_unknown_job_404(client):
     resp = client.get("/api/scan/status/does-not-exist")
     assert resp.status_code == 404

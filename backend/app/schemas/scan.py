@@ -67,6 +67,10 @@ class ScanHistoryItem(BaseModel):
     ssl_valid: bool
     status: str
     created_at: datetime
+    critical_count: int = 0
+    warning_count: int = 0
+    info_count: int = 0
+    top_issue: Optional[str] = None
 
     model_config = {"from_attributes": True}
 
