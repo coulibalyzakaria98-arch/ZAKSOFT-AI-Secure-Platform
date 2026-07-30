@@ -1,6 +1,7 @@
 import asyncio
 from urllib.parse import urlparse
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
+from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
 from app.database.connection import get_db
@@ -12,6 +13,7 @@ from app.services.scanner import scan_website, assert_public_host
 from app.services.ssl_checker import check_ssl
 from app.services.ai_report import generate_security_report, chat_response
 from app.services.scan_jobs import create_job, set_done, set_error, get_job
+from app.services.pdf_generator import generate_scan_pdf
 from app.core.security import get_current_user
 from app.core.rate_limit import limiter
 from app.models.user import User
@@ -201,6 +203,30 @@ def list_scans(
         )
         for s in scans
     ]
+
+
+@router.get("/scan/{scan_id}/pdf")
+def export_scan_pdf(
+    scan_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Download a saved scan's report as a PDF, scoped to the current user."""
+    scan = (
+        db.query(Scan)
+        .join(Website)
+        .filter(Scan.id == scan_id, Website.user_id == current_user.id)
+        .first()
+    )
+    if not scan:
+        raise HTTPException(status_code=404, detail="Scan introuvable")
+
+    pdf_bytes = generate_scan_pdf(scan, scan.website)
+    return Response(
+        pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="rapport-securite-{scan_id}.pdf"'},
+    )
 
 
 @router.post("/chat", response_model=ChatResponse)
