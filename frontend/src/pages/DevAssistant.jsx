@@ -1,56 +1,56 @@
 import { useState } from 'react';
+import { devAssistantAPI } from '../services/api';
 
-const VULNS = {
-  'injection sql':   { level: 'critical', title: 'Injection SQL (OWASP A03:2021)', desc: 'La concaténation directe de variables dans les requêtes SQL permet à un attaquant d\'accéder à toute la base de données.', fix: 'Utilisez des requêtes préparées : `db.query("SELECT * FROM users WHERE id = ?", [id])`' },
-  'console.log':     { level: 'warning',  title: 'Exposition de données sensibles', desc: 'Les logs contenant des mots de passe peuvent être consultés par des personnes non autorisées.', fix: 'Supprimez les console.log en production. Utilisez Winston ou Pino.' },
-  'password':        { level: 'critical', title: 'Mot de passe stocké en clair', desc: 'Si la base est compromise, tous les mots de passe sont exposés immédiatement.', fix: 'Utilisez bcrypt : `const hash = await bcrypt.hash(password, 12);`' },
-  'eval(':           { level: 'critical', title: 'Utilisation de eval()', desc: 'eval() exécute du code JavaScript arbitraire — vecteur d\'injection si les données viennent d\'une source non fiable.', fix: 'Évitez absolument eval(). Utilisez JSON.parse() pour les données JSON.' },
-  'admin123':        { level: 'critical', title: 'Mot de passe par défaut détecté', desc: 'Des identifiants par défaut dans le code source constituent une vulnérabilité critique immédiatement exploitable.', fix: 'Utilisez des variables d\'environnement : `process.env.ADMIN_PASSWORD`' },
-  'http://':         { level: 'warning',  title: 'Connexion HTTP non sécurisée', desc: 'Les connexions HTTP transmettent les données en clair (attaque Man-in-the-Middle possible).', fix: 'Utilisez HTTPS pour toutes les connexions externes.' },
-};
+const SAMPLE = `# Exemple de code vulnérable — Analysez-le !
+import sqlite3
 
-const SAMPLE = `// Exemple de code vulnérable — Analysez-le !
-const express = require('express');
-const app = express();
+api_key = "sk_live_abcdefgh12345678"
 
-app.get('/user', (req, res) => {
-  const userId = req.query.id;
-  // Injection SQL possible ici
-  const query = \`SELECT * FROM users WHERE id = \${userId}\`;
-  db.query(query, (err, result) => res.json(result));
-});
+def get_user(user_id):
+    conn = sqlite3.connect("db.sqlite3")
+    cursor = conn.cursor()
+    # Injection SQL possible ici
+    cursor.execute(f"SELECT * FROM users WHERE id = {user_id}")
+    return cursor.fetchone()
 
-app.post('/login', (req, res) => {
-  const { password } = req.body;
-  console.log('Tentative avec:', password);
-  if (password === 'admin123') {
-    res.json({ token: 'abc123' });
-  }
-});`;
+def run_command(user_input):
+    eval(user_input)
+`;
+
+const LANGUAGES = [
+  { value: 'python', label: 'Python' },
+  { value: 'javascript', label: 'JavaScript' },
+  { value: 'php', label: 'PHP' },
+];
 
 export default function DevAssistant() {
-  const [code, setCode]     = useState(SAMPLE);
+  const [code, setCode] = useState(SAMPLE);
+  const [language, setLanguage] = useState('python');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
   const [results, setResults] = useState(null);
 
-  const analyze = () => {
-    const lower = code.toLowerCase();
-    const found = [];
-    for (const [key, v] of Object.entries(VULNS)) {
-      if (lower.includes(key)) found.push(v);
+  const analyze = async () => {
+    setLoading(true);
+    setError('');
+    setResults(null);
+    try {
+      const { data } = await devAssistantAPI.analyze(code, language);
+      setResults(data);
+    } catch (err) {
+      setError(err.response?.data?.detail || 'Backend hors ligne — lancez start_backend.bat');
+    } finally {
+      setLoading(false);
     }
-    const criticals = found.filter(f => f.level === 'critical').length;
-    const warnings  = found.filter(f => f.level === 'warning').length;
-    const score = Math.max(10, 100 - criticals * 25 - warnings * 10);
-    setResults({ found, score, criticals, warnings });
   };
 
   const levelStyle = {
     critical: 'border-red/30 bg-red/5',
-    warning:  'border-amber/30 bg-amber/5',
+    warning: 'border-amber/30 bg-amber/5',
   };
   const levelText = {
     critical: 'text-red',
-    warning:  'text-amber',
+    warning: 'text-amber',
   };
 
   return (
@@ -64,11 +64,19 @@ export default function DevAssistant() {
         {/* Editor */}
         <div className="card flex flex-col overflow-hidden">
           <div className="flex items-center gap-2 px-4 py-3 border-b border-white/8">
-            <select className="bg-bg3 text-slate-300 text-xs rounded-lg px-3 py-1.5 border border-white/8 outline-none">
-              <option>JavaScript</option><option>Python</option><option>PHP</option><option>SQL</option>
+            <select
+              value={language}
+              onChange={e => setLanguage(e.target.value)}
+              className="bg-bg3 text-slate-300 text-xs rounded-lg px-3 py-1.5 border border-white/8 outline-none"
+            >
+              {LANGUAGES.map(l => <option key={l.value} value={l.value}>{l.label}</option>)}
             </select>
-            <button onClick={analyze} className="btn-primary px-4 py-1.5 text-xs ml-auto">Analyser le code</button>
-            <button onClick={() => { setCode(''); setResults(null); }} className="text-xs text-slate-400 hover:text-red px-2 py-1.5 rounded">Effacer</button>
+            <button onClick={analyze} disabled={loading} className="btn-primary px-4 py-1.5 text-xs ml-auto disabled:opacity-50">
+              {loading ? 'Analyse en cours…' : 'Analyser le code'}
+            </button>
+            <button onClick={() => { setCode(''); setResults(null); setError(''); }} className="text-xs text-slate-400 hover:text-red px-2 py-1.5 rounded">
+              Effacer
+            </button>
           </div>
           <textarea
             value={code}
@@ -81,18 +89,30 @@ export default function DevAssistant() {
 
         {/* Results */}
         <div className="card overflow-y-auto" style={{ maxHeight: 500 }}>
-          {!results ? (
+          {error && (
+            <div className="m-4 p-3 rounded-xl bg-red/5 border border-red/20 text-xs text-red">
+              {error}
+            </div>
+          )}
+
+          {!results && !error && (
             <div className="flex flex-col items-center justify-center h-full py-16 text-center">
               <div className="text-4xl mb-3">🔍</div>
-              <p className="text-sm text-slate-400">Collez votre code à gauche et cliquez sur <strong className="text-white">Analyser</strong></p>
+              <p className="text-sm text-slate-400">
+                Collez votre code à gauche et cliquez sur <strong className="text-white">Analyser</strong>
+              </p>
             </div>
-          ) : results.found.length === 0 ? (
+          )}
+
+          {results && results.findings.length === 0 && (
             <div className="flex flex-col items-center justify-center h-full py-16 text-center">
               <div className="text-4xl mb-3">✅</div>
               <div className="font-display font-bold text-green-400 mb-2">Aucune vulnérabilité détectée</div>
-              <p className="text-sm text-slate-400">Le code analysé suit les bonnes pratiques de sécurité.</p>
+              <p className="text-sm text-slate-400">L'analyse automatique n'a rien trouvé de suspect dans ce code.</p>
             </div>
-          ) : (
+          )}
+
+          {results && results.findings.length > 0 && (
             <>
               {/* Score banner */}
               <div className={`p-4 flex items-center justify-between ${results.score >= 80 ? 'bg-green/10' : results.score >= 60 ? 'bg-amber/10' : 'bg-red/10'}`}>
@@ -102,25 +122,35 @@ export default function DevAssistant() {
                   <div className="text-xs text-slate-400 mt-0.5">Score de sécurité du code</div>
                 </div>
                 <div className="text-right text-xs text-slate-300">
-                  <div>{results.criticals} critique(s)</div>
-                  <div>{results.warnings} avertissement(s)</div>
+                  <div>{results.findings.filter(f => f.level === 'critical').length} critique(s)</div>
+                  <div>{results.findings.filter(f => f.level === 'warning').length} avertissement(s)</div>
                 </div>
               </div>
-              {/* Vulns */}
+
+              {/* Findings */}
               <div className="p-4 space-y-3">
-                {results.found.map((v, i) => (
-                  <div key={i} className={`rounded-xl border p-4 ${levelStyle[v.level]}`}>
-                    <div className={`text-xs font-bold uppercase tracking-wider mb-1 ${levelText[v.level]}`}>
-                      {v.level === 'critical' ? '❌ CRITIQUE' : '⚠️ ATTENTION'}
+                {results.findings.map((f, i) => (
+                  <div key={i} className={`rounded-xl border p-4 ${levelStyle[f.level] || 'border-white/8'}`}>
+                    <div className={`text-xs font-bold uppercase tracking-wider mb-1 ${levelText[f.level] || 'text-slate-400'}`}>
+                      {f.level === 'critical' ? '❌ CRITIQUE' : '⚠️ ATTENTION'} · Ligne {f.line}
                     </div>
-                    <div className="font-semibold text-sm text-white mb-1">{v.title}</div>
-                    <p className="text-xs text-slate-400 mb-2 leading-relaxed">{v.desc}</p>
-                    <div className="text-xs text-cyan bg-cyan/5 border border-cyan/15 rounded-lg px-3 py-2">
-                      💡 <strong>Correction :</strong> {v.fix}
-                    </div>
+                    <div className="font-semibold text-sm text-white mb-1">{f.title}</div>
+                    <p className="text-xs text-slate-400 leading-relaxed">{f.desc}</p>
                   </div>
                 ))}
               </div>
+
+              {/* AI Review */}
+              {results.ai_review && (
+                <div className="m-4 p-4 rounded-xl bg-violet/5 border border-violet/20">
+                  <div className="inline-flex items-center gap-1.5 text-[10px] font-bold text-violet bg-violet/15 px-3 py-1 rounded-full mb-3 uppercase tracking-wider">
+                    🤖 Revue de code IA — ZAKSOFT Assistant
+                  </div>
+                  <div className="text-sm text-slate-300 leading-relaxed whitespace-pre-line">
+                    {results.ai_review.full_text || results.ai_review.summary}
+                  </div>
+                </div>
+              )}
             </>
           )}
         </div>
