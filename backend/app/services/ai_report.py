@@ -65,6 +65,32 @@ Rédige le rapport en EXACTEMENT 3 parties avec ces titres en gras :
 Règles : français, zéro jargon non expliqué, ton professionnel et humain."""
 
 
+def _build_code_prompt(language: str, findings: list[dict]) -> str:
+    findings_lines = "\n".join(
+        f"  - [{f['level'].upper()}] Ligne {f.get('line', '?')} : {f['title']} — {f['desc']}"
+        for f in findings
+    ) or "  - Aucun problème détecté par l'analyse automatique"
+
+    return f"""Tu es l'expert cybersécurité de ZAKSOFT. Tu rédiges une revue de code pour un développeur d'une PME africaine, en français, sans jargon inutile.
+
+═══ ANALYSE DE CODE ({language}) ═══
+{findings_lines}
+═══════════════════════
+
+Rédige EXACTEMENT 3 parties avec ces titres en gras :
+
+**RÉSUMÉ EXÉCUTIF**
+(1-2 phrases sur la gravité globale du code analysé.)
+
+**RISQUES DÉTAILLÉS**
+(Pour chaque problème critique ou majeur : quel est le danger concret — fuite de données, prise de contrôle du serveur, etc. Max 3, bullet points.)
+
+**PLAN D'ACTION PRIORITAIRE**
+(Corrections concrètes, avec un exemple de code sécurisé si pertinent. Numérotées par urgence.)
+
+Règles : français, zéro jargon non expliqué, ton professionnel."""
+
+
 def _build_chat_prompt(message: str) -> str:
     return message
 
@@ -171,6 +197,16 @@ async def chat_response(message: str) -> str:
     return text or _local_chat(message)
 
 
+def generate_code_review(language: str, findings: list[dict]) -> dict:
+    """Generate an AI-powered code review from pattern-detected findings."""
+    prompt = _build_code_prompt(language, findings)
+    text = _call_ai(prompt, max_tokens=900)
+
+    if text:
+        return _parse_structured_report(text)
+    return _fallback_code_review(language, findings)
+
+
 # ── Parsers & fallbacks ───────────────────────────────────────────────────────
 
 def _parse_structured_report(text: str) -> dict:
@@ -254,6 +290,31 @@ def _fallback_report(scan_data: dict, ssl_data: dict) -> dict:
         "dangers":     dangers,
         "action_plan": action_plan,
     }
+
+
+def _fallback_code_review(language: str, findings: list[dict]) -> dict:
+    criticals = [f for f in findings if f["level"] == "critical"]
+    warnings = [f for f in findings if f["level"] == "warning"]
+
+    if not findings:
+        summary = f"Aucun problème évident détecté dans ce code {language}. Cela ne remplace pas une revue de sécurité complète."
+    elif criticals:
+        summary = f"{len(criticals)} problème(s) critique(s) détecté(s) dans ce code {language}. Correction recommandée avant mise en production."
+    else:
+        summary = f"{len(warnings)} avertissement(s) détecté(s) dans ce code {language}. Aucun risque critique immédiat."
+
+    top = (criticals + warnings)[:3]
+    dangers = "\n".join(f"- {f['title']} (ligne {f.get('line', '?')}) : {f['desc']}" for f in top)
+    dangers = dangers or "Aucun danger critique immédiat identifié."
+
+    if top:
+        action_plan = "\n".join(f"{i + 1}. Corrigez : {f['title']}" for i, f in enumerate(top))
+        action_plan += "\n\nPensez à ajouter des tests automatisés pour éviter la régression de ces failles."
+    else:
+        action_plan = "Continuez à suivre les bonnes pratiques de sécurité et à revoir le code régulièrement."
+
+    full = f"RÉSUMÉ EXÉCUTIF\n{summary}\n\nRISQUES DÉTAILLÉS\n{dangers}\n\nPLAN D'ACTION\n{action_plan}"
+    return {"full_text": full, "summary": summary, "dangers": dangers, "action_plan": action_plan}
 
 
 def _local_chat(message: str) -> str:

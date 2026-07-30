@@ -40,6 +40,10 @@ export const scanAPI = {
   health:  ()    => API.get('/api/health'),
 };
 
+export const devAssistantAPI = {
+  analyze: (code, language) => API.post('/api/dev/analyze', { code, language }),
+};
+
 export const trainingAPI = {
   quizzes:        ()               => API.get('/api/training/quizzes'),
   quiz:           (quizId)         => API.get(`/api/training/quizzes/${quizId}`),

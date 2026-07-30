@@ -7,7 +7,7 @@ from slowapi.middleware import SlowAPIMiddleware
 from app.core.config import settings
 from app.core.rate_limit import limiter
 from app.database.connection import engine, Base
-from app.routers import auth, scanner, training
+from app.routers import auth, scanner, training, dev_assistant
 
 # Import all models so SQLAlchemy creates the tables
 import app.models.user      # noqa: F401
@@ -41,6 +41,7 @@ app.add_middleware(
 app.include_router(auth.router, prefix="/api")
 app.include_router(scanner.router, prefix="/api")
 app.include_router(training.router, prefix="/api")
+app.include_router(dev_assistant.router, prefix="/api")
 
 
 @app.get("/api/health")
