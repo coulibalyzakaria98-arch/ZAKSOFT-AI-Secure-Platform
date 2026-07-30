@@ -28,6 +28,9 @@ class Settings:
     RESEND_API_KEY: str = os.getenv("RESEND_API_KEY", "")
     ALERT_FROM_EMAIL: str = os.getenv("ALERT_FROM_EMAIL", "alertes@zaksoft.ai")
 
+    # Used to build team-invite links returned to the client
+    FRONTEND_URL: str = os.getenv("FRONTEND_URL", "http://localhost:5173")
+
     # CORS — accepts JSON array, comma-separated string, or "*"
     @property
     def CORS_ORIGINS(self) -> list:

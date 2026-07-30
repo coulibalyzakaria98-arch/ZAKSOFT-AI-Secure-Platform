@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts';
 import KPICard from '../components/Dashboard/KPICard';
-import { scanAPI, trainingAPI } from '../services/api';
+import { scanAPI, trainingAPI, teamAPI } from '../services/api';
 
 function relativeTime(iso) {
   const diffMs = Date.now() - new Date(iso).getTime();
@@ -19,13 +19,40 @@ export default function Dashboard() {
   const [scans, setScans] = useState([]);
   const [training, setTraining] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [members, setMembers] = useState([]);
+  const [inviteEmail, setInviteEmail] = useState('');
+  const [inviting, setInviting] = useState(false);
+  const [inviteResult, setInviteResult] = useState(null);
+  const [inviteError, setInviteError] = useState('');
 
   useEffect(() => {
     Promise.all([scanAPI.history(), trainingAPI.stats()])
       .then(([s, t]) => { setScans(s.data); setTraining(t.data); })
       .catch(() => {})
       .finally(() => setLoading(false));
+
+    teamAPI.members().then(r => setMembers(r.data)).catch(() => {});
   }, []);
+
+  const sendInvite = async (e) => {
+    e.preventDefault();
+    setInviting(true);
+    setInviteError('');
+    setInviteResult(null);
+    try {
+      const { data } = await teamAPI.invite(inviteEmail);
+      setInviteResult(data);
+      setInviteEmail('');
+    } catch (err) {
+      setInviteError(err.response?.data?.detail || "Impossible d'envoyer l'invitation");
+    } finally {
+      setInviting(false);
+    }
+  };
+
+  const copyInviteLink = () => {
+    if (inviteResult) navigator.clipboard?.writeText(inviteResult.invite_link);
+  };
 
   const hasScans = scans.length > 0;
   const avgScore = hasScans ? Math.round(scans.reduce((sum, s) => sum + s.score, 0) / scans.length) : null;
@@ -225,6 +252,56 @@ export default function Dashboard() {
             </p>
           )}
         </div>
+      </div>
+
+      {/* Team */}
+      <div className="card p-5">
+        <div className="flex items-center justify-between mb-4">
+          <h3 className="font-display font-semibold text-sm text-white">Mon équipe</h3>
+          <span className="text-xs text-slate-500">{members.length} membre{members.length !== 1 ? 's' : ''}</span>
+        </div>
+
+        {members.length > 0 && (
+          <div className="space-y-2 mb-4">
+            {members.map(m => (
+              <div key={m.membership_id} className="flex items-center justify-between py-2 border-b border-white/5 last:border-0 text-sm">
+                <div>
+                  <span className="text-white font-medium">{m.full_name || m.email}</span>
+                  <span className="text-xs text-slate-500 ml-2">{m.email}</span>
+                </div>
+                <span className="text-xs text-slate-400 bg-bg3 px-2 py-0.5 rounded-full">{m.role}</span>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <form onSubmit={sendInvite} className="flex flex-wrap gap-2">
+          <input
+            type="email"
+            required
+            placeholder="email@collegue.com"
+            value={inviteEmail}
+            onChange={e => setInviteEmail(e.target.value)}
+            className="flex-1 min-w-[200px] bg-bg3 text-white text-sm rounded-lg px-3 py-2 border border-white/8 outline-none"
+          />
+          <button type="submit" disabled={inviting} className="btn-primary px-4 py-2 text-sm disabled:opacity-50">
+            {inviting ? 'Envoi…' : 'Inviter →'}
+          </button>
+        </form>
+
+        {inviteError && <p className="text-xs text-red mt-2">{inviteError}</p>}
+
+        {inviteResult && (
+          <div className="mt-3 p-3 rounded-lg bg-cyan/5 border border-cyan/20 text-xs">
+            <p className="text-slate-300 mb-1.5">
+              Invitation créée pour {inviteResult.email}. Partagez ce lien (pas d'envoi automatique tant qu'aucun service email n'est configuré) :
+            </p>
+            <div className="flex items-center gap-2">
+              <code className="flex-1 text-cyan break-all">{inviteResult.invite_link}</code>
+              <button onClick={copyInviteLink} className="text-slate-400 hover:text-white shrink-0">Copier</button>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

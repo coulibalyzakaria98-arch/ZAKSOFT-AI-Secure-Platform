@@ -34,3 +34,32 @@ def send_alert_email(to: str, url: str, score: int, threshold: int, vulnerabilit
         return True
     except Exception:
         return False
+
+
+def send_invite_email(to: str, inviter_name: str, invite_link: str) -> bool:
+    """Returns True if an email was actually sent, False if skipped or failed.
+
+    Unlike scan alerts, a missing invite email fully blocks the invited
+    person — so the caller always gets invite_link back in the API
+    response regardless of this function's result, to share manually.
+    """
+    if not settings.RESEND_API_KEY:
+        return False
+
+    try:
+        import resend
+        resend.api_key = settings.RESEND_API_KEY
+
+        body = (
+            f"{inviter_name or 'Un collègue'} vous invite à rejoindre son espace ZAKSOFT.\n\n"
+            f"Cliquez sur ce lien pour rejoindre l'équipe :\n{invite_link}\n"
+        )
+        resend.Emails.send({
+            "from": settings.ALERT_FROM_EMAIL,
+            "to": to,
+            "subject": "Invitation à rejoindre une équipe ZAKSOFT",
+            "text": body,
+        })
+        return True
+    except Exception:
+        return False

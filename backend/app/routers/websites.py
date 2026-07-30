@@ -8,6 +8,7 @@ from app.models.website import Website
 from app.models.schedule import ScanSchedule
 from app.schemas.schedule import ScheduleUpdateRequest, WebsiteScheduleOut
 from app.services import scheduler as scheduler_service
+from app.services.team import get_accessible_owner_ids
 
 router = APIRouter(prefix="/websites", tags=["Websites"])
 
@@ -33,8 +34,9 @@ def list_websites(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """The current user's saved websites, each with its scan schedule (or defaults if none set)."""
-    websites = db.query(Website).filter(Website.user_id == current_user.id).order_by(Website.created_at.desc()).all()
+    """Websites owned by the current user or any team owner they're a viewer under, each with its schedule."""
+    owner_ids = get_accessible_owner_ids(db, current_user.id)
+    websites = db.query(Website).filter(Website.user_id.in_(owner_ids)).order_by(Website.created_at.desc()).all()
     schedules_by_website = {
         s.website_id: s
         for s in db.query(ScanSchedule).filter(

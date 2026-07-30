@@ -11,6 +11,7 @@ from app.services.scanner import extract_hostname, run_full_scan, assert_public_
 from app.services.ai_report import generate_security_report, chat_response
 from app.services.scan_jobs import create_job, set_done, set_error, get_job
 from app.services.pdf_generator import generate_scan_pdf
+from app.services.team import get_accessible_owner_ids
 from app.core.security import get_current_user
 from app.core.rate_limit import limiter
 from app.models.user import User
@@ -149,11 +150,12 @@ def list_scans(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """Scan history for the authenticated user."""
+    """Scan history for the authenticated user and any team owner they're a viewer under."""
+    owner_ids = get_accessible_owner_ids(db, current_user.id)
     scans = (
         db.query(Scan)
         .join(Website)
-        .filter(Website.user_id == current_user.id)
+        .filter(Website.user_id.in_(owner_ids))
         .order_by(Scan.created_at.desc())
         .limit(50)
         .all()
@@ -178,11 +180,12 @@ def export_scan_pdf(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """Download a saved scan's report as a PDF, scoped to the current user."""
+    """Download a saved scan's report as a PDF — the owner or any team viewer under them."""
+    owner_ids = get_accessible_owner_ids(db, current_user.id)
     scan = (
         db.query(Scan)
         .join(Website)
-        .filter(Scan.id == scan_id, Website.user_id == current_user.id)
+        .filter(Scan.id == scan_id, Website.user_id.in_(owner_ids))
         .first()
     )
     if not scan:

@@ -31,6 +31,16 @@ export function AuthProvider({ children }) {
     return data.user;
   };
 
+  // For flows that already have a token (e.g. accepting a team invite)
+  // but need the user object — /api/auth/me picks it up via localStorage.
+  const loginWithToken = async (token) => {
+    localStorage.setItem('zaksoft_token', token);
+    const { data } = await authAPI.me();
+    localStorage.setItem('zaksoft_user', JSON.stringify(data));
+    setUser(data);
+    return data;
+  };
+
   const logout = () => {
     localStorage.removeItem('zaksoft_token');
     localStorage.removeItem('zaksoft_user');
@@ -38,7 +48,7 @@ export function AuthProvider({ children }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, register, logout, isAuth: !!user }}>
+    <AuthContext.Provider value={{ user, loading, login, register, loginWithToken, logout, isAuth: !!user }}>
       {children}
     </AuthContext.Provider>
   );
