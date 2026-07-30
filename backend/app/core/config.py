@@ -23,6 +23,11 @@ class Settings:
     GROQ_API_KEY: str = os.getenv("GROQ_API_KEY", "")
     OPENAI_API_KEY: str = os.getenv("OPENAI_API_KEY", "")
 
+    # Optional — scheduled-scan alert emails. Without a key, alerts are
+    # still computed and stored, just not actually emailed.
+    RESEND_API_KEY: str = os.getenv("RESEND_API_KEY", "")
+    ALERT_FROM_EMAIL: str = os.getenv("ALERT_FROM_EMAIL", "alertes@zaksoft.ai")
+
     # CORS — accepts JSON array, comma-separated string, or "*"
     @property
     def CORS_ORIGINS(self) -> list:

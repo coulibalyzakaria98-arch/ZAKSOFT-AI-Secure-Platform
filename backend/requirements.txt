@@ -10,6 +10,8 @@ cryptography>=41.0.0
 psycopg2-binary==2.9.10
 slowapi==0.1.9
 reportlab==4.2.0
+apscheduler==3.10.4
+resend==2.4.0
 # AI providers — configure one or more in .env
 anthropic>=0.40.0
 openai>=1.0.0

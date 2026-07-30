@@ -40,6 +40,11 @@ export const scanAPI = {
   health:  ()    => API.get('/api/health'),
 };
 
+export const websitesAPI = {
+  list: () => API.get('/api/websites'),
+  updateSchedule: (websiteId, payload) => API.put(`/api/websites/${websiteId}/schedule`, payload),
+};
+
 export const devAssistantAPI = {
   analyze: (code, language) => API.post('/api/dev/analyze', { code, language }),
 };

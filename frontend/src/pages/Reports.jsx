@@ -1,5 +1,109 @@
 import { useState, useEffect } from 'react';
-import { scanAPI } from '../services/api';
+import { scanAPI, websitesAPI } from '../services/api';
+
+const DAYS_OF_WEEK = ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi', 'Dimanche'];
+
+function ScheduleRow({ site, onSave }) {
+  const [frequency, setFrequency] = useState(site.frequency);
+  const [dayOfWeek, setDayOfWeek] = useState(site.day_of_week ?? 0);
+  const [dayOfMonth, setDayOfMonth] = useState(site.day_of_month ?? 1);
+  const [alertThreshold, setAlertThreshold] = useState(site.alert_threshold);
+  const [alertEmail, setAlertEmail] = useState(site.alert_email ?? '');
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+
+  const save = async () => {
+    setSaving(true);
+    setSaved(false);
+    try {
+      await onSave(site.website_id, {
+        frequency,
+        day_of_week: frequency === 'weekly' ? Number(dayOfWeek) : null,
+        day_of_month: frequency === 'monthly' ? Number(dayOfMonth) : null,
+        alert_threshold: Number(alertThreshold),
+        alert_email: alertEmail.trim() || null,
+      });
+      setSaved(true);
+      setTimeout(() => setSaved(false), 2000);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="p-4 border-b border-white/5 last:border-0 space-y-3">
+      <div className="flex items-center justify-between flex-wrap gap-2">
+        <span className="text-sm font-medium text-white truncate">{site.url}</span>
+        {site.last_run_at && (
+          <span className="text-[11px] text-slate-500">
+            Dernier scan planifié : {new Date(site.last_run_at).toLocaleDateString('fr-FR')}
+          </span>
+        )}
+      </div>
+      <div className="flex flex-wrap items-center gap-2 text-xs">
+        <select
+          value={frequency}
+          onChange={e => setFrequency(e.target.value)}
+          className="bg-bg3 text-slate-300 rounded-lg px-2.5 py-1.5 border border-white/8 outline-none"
+        >
+          <option value="none">Jamais</option>
+          <option value="weekly">Hebdomadaire</option>
+          <option value="monthly">Mensuel</option>
+        </select>
+
+        {frequency === 'weekly' && (
+          <select
+            value={dayOfWeek}
+            onChange={e => setDayOfWeek(e.target.value)}
+            className="bg-bg3 text-slate-300 rounded-lg px-2.5 py-1.5 border border-white/8 outline-none"
+          >
+            {DAYS_OF_WEEK.map((d, i) => <option key={d} value={i}>{d}</option>)}
+          </select>
+        )}
+
+        {frequency === 'monthly' && (
+          <select
+            value={dayOfMonth}
+            onChange={e => setDayOfMonth(e.target.value)}
+            className="bg-bg3 text-slate-300 rounded-lg px-2.5 py-1.5 border border-white/8 outline-none"
+          >
+            {Array.from({ length: 28 }, (_, i) => i + 1).map(d => (
+              <option key={d} value={d}>Le {d}</option>
+            ))}
+          </select>
+        )}
+
+        <label className="flex items-center gap-1.5 text-slate-400">
+          Alerte si score &lt;
+          <input
+            type="number"
+            min="0"
+            max="100"
+            value={alertThreshold}
+            onChange={e => setAlertThreshold(e.target.value)}
+            className="w-14 bg-bg3 text-slate-300 rounded-lg px-2 py-1.5 border border-white/8 outline-none"
+          />
+        </label>
+
+        <input
+          type="email"
+          placeholder="email d'alerte (optionnel)"
+          value={alertEmail}
+          onChange={e => setAlertEmail(e.target.value)}
+          className="flex-1 min-w-[180px] bg-bg3 text-slate-300 rounded-lg px-2.5 py-1.5 border border-white/8 outline-none"
+        />
+
+        <button
+          onClick={save}
+          disabled={saving}
+          className="btn-primary px-3 py-1.5 text-xs disabled:opacity-50"
+        >
+          {saving ? 'Enregistrement…' : saved ? 'Enregistré ✓' : 'Enregistrer'}
+        </button>
+      </div>
+    </div>
+  );
+}
 
 const MOCK = [
   { id: '1', url: 'boutique-eclat.ci',       score: 88, ssl_valid: true,  status: 'completed', created_at: '2026-07-09T10:00:00' },
@@ -11,6 +115,7 @@ export default function Reports() {
   const [scans, setScans] = useState([]);
   const [loading, setLoading] = useState(true);
   const [isMock, setIsMock] = useState(false);
+  const [websites, setWebsites] = useState([]);
 
   useEffect(() => {
     scanAPI.history()
@@ -21,7 +126,14 @@ export default function Reports() {
       })
       .catch(() => { setScans(MOCK); setIsMock(true); })
       .finally(() => setLoading(false));
+
+    websitesAPI.list().then(r => setWebsites(r.data)).catch(() => {});
   }, []);
+
+  const saveSchedule = async (websiteId, payload) => {
+    const { data } = await websitesAPI.updateSchedule(websiteId, payload);
+    setWebsites(prev => prev.map(w => (w.website_id === websiteId ? data : w)));
+  };
 
   const downloadPdf = async (scanId) => {
     try {
@@ -53,6 +165,18 @@ export default function Reports() {
         </div>
         <button className="btn-primary px-4 py-2 text-sm">Exporter PDF</button>
       </div>
+
+      {!isMock && websites.length > 0 && (
+        <div className="card overflow-hidden mb-6">
+          <div className="px-4 py-3 border-b border-white/8">
+            <h2 className="font-display font-semibold text-sm text-white">Scans planifiés</h2>
+            <p className="text-xs text-slate-400 mt-0.5">Programmez des scans automatiques et des alertes par email en cas de baisse du score.</p>
+          </div>
+          {websites.map(site => (
+            <ScheduleRow key={site.website_id} site={site} onSave={saveSchedule} />
+          ))}
+        </div>
+      )}
 
       <div className="card overflow-hidden">
         {loading ? (
