@@ -84,3 +84,40 @@ def generate_scan_pdf(scan, website) -> bytes:
     c.save()
     buffer.seek(0)
     return buffer.getvalue()
+
+
+def generate_scans_summary_pdf(scans: list[dict]) -> bytes:
+    """One consolidated PDF listing every scan — url, date, score, issue counts."""
+    buffer = io.BytesIO()
+    c = canvas.Canvas(buffer, pagesize=A4)
+    y = PAGE_HEIGHT - MARGIN
+
+    c.setFont("Helvetica-Bold", 18)
+    c.drawString(MARGIN, y, "ZAKSOFT AI Secure Platform")
+    y -= 24
+    c.setFont("Helvetica", 11)
+    c.drawString(MARGIN, y, f"Récapitulatif de {len(scans)} scan(s)")
+    y -= 30
+
+    if not scans:
+        y = _write_line(c, y, "Aucun scan enregistré.")
+
+    for item in scans:
+        y = _write_line(c, y, item["url"], "Helvetica-Bold", 12)
+        y = _write_line(
+            c, y,
+            f"  Date : {item['created_at'].strftime('%d/%m/%Y %H:%M UTC')}   Score : {item['score']}/100",
+            "Helvetica", 10,
+        )
+        y = _write_line(
+            c, y,
+            f"  Critiques : {item['critical_count']}   Avertissements : {item['warning_count']}",
+            "Helvetica", 10,
+        )
+        if item.get("top_issue"):
+            y = _write_wrapped(c, y, f"  Problème principal : {item['top_issue']}", "Helvetica", 10)
+        y -= 8
+
+    c.save()
+    buffer.seek(0)
+    return buffer.getvalue()

@@ -10,7 +10,7 @@ from app.schemas.scan import (
 from app.services.scanner import extract_hostname, run_full_scan, assert_public_host
 from app.services.ai_report import generate_security_report, chat_response
 from app.services.scan_jobs import create_job, set_done, set_error, get_job
-from app.services.pdf_generator import generate_scan_pdf
+from app.services.pdf_generator import generate_scan_pdf, generate_scans_summary_pdf
 from app.services.team import get_accessible_owner_ids
 from app.core.security import get_current_user
 from app.core.rate_limit import limiter
@@ -145,14 +145,9 @@ def _summarize_vulnerabilities(vulns: list[dict]) -> dict:
     }
 
 
-@router.get("/scans", response_model=list[ScanHistoryItem])
-def list_scans(
-    db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
-):
-    """Scan history for the authenticated user and any team owner they're a viewer under."""
+def _accessible_scans(db: Session, current_user: User):
     owner_ids = get_accessible_owner_ids(db, current_user.id)
-    scans = (
+    return (
         db.query(Scan)
         .join(Website)
         .filter(Website.user_id.in_(owner_ids))
@@ -160,6 +155,15 @@ def list_scans(
         .limit(50)
         .all()
     )
+
+
+@router.get("/scans", response_model=list[ScanHistoryItem])
+def list_scans(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Scan history for the authenticated user and any team owner they're a viewer under."""
+    scans = _accessible_scans(db, current_user)
     return [
         ScanHistoryItem(
             id=s.id,
@@ -172,6 +176,30 @@ def list_scans(
         )
         for s in scans
     ]
+
+
+@router.get("/scans/export/pdf")
+def export_scans_summary_pdf(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """One consolidated PDF summarizing every accessible scan (own + team-shared)."""
+    scans = _accessible_scans(db, current_user)
+    items = [
+        {
+            "url": s.website.url,
+            "score": s.score,
+            "created_at": s.created_at,
+            **_summarize_vulnerabilities(s.vulnerabilities or []),
+        }
+        for s in scans
+    ]
+    pdf_bytes = generate_scans_summary_pdf(items)
+    return Response(
+        pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": 'attachment; filename="recapitulatif-scans.pdf"'},
+    )
 
 
 @router.get("/scan/{scan_id}/pdf")
