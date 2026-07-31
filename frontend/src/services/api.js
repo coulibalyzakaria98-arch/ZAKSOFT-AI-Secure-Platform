@@ -36,6 +36,7 @@ export const scanAPI = {
   save:    (url, name) => API.post('/api/scan/save', { url, website_name: name }),
   history: ()    => API.get('/api/scans'),
   pdf:     (scanId) => API.get(`/api/scan/${scanId}/pdf`, { responseType: 'blob' }),
+  exportAll: () => API.get('/api/scans/export/pdf', { responseType: 'blob' }),
   chat:    (msg) => API.post('/api/chat', { message: msg }),
   health:  ()    => API.get('/api/health'),
 };

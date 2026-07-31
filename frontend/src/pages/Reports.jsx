@@ -149,6 +149,20 @@ export default function Reports() {
     }
   };
 
+  const downloadAllPdf = async () => {
+    try {
+      const { data } = await scanAPI.exportAll();
+      const url = window.URL.createObjectURL(data);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'recapitulatif-scans.pdf';
+      a.click();
+      window.URL.revokeObjectURL(url);
+    } catch {
+      // no-op — endpoint is authenticated and scoped, a failed download just does nothing
+    }
+  };
+
   const scoreClass = s =>
     s >= 80 ? 'text-green-400 bg-green/8'
     : s >= 60 ? 'text-amber bg-amber/8'
@@ -163,7 +177,13 @@ export default function Reports() {
           <h1 className="font-display font-bold text-2xl text-white">Rapports</h1>
           <p className="text-sm text-slate-400 mt-1">Historique complet de vos analyses</p>
         </div>
-        <button className="btn-primary px-4 py-2 text-sm">Exporter PDF</button>
+        <button
+          className="btn-primary px-4 py-2 text-sm disabled:opacity-40 disabled:cursor-not-allowed"
+          onClick={downloadAllPdf}
+          disabled={isMock || scans.length === 0}
+        >
+          Exporter PDF
+        </button>
       </div>
 
       {!isMock && websites.length > 0 && (
