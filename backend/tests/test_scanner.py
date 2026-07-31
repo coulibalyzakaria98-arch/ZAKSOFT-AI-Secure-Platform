@@ -113,3 +113,57 @@ def test_pdf_export_scoped_to_owner(client):
 
     resp = client.get(f"/api/scan/{scan_id}/pdf", headers={"Authorization": f"Bearer {token_b}"})
     assert resp.status_code == 404
+
+
+def test_bulk_pdf_export_requires_auth(client):
+    resp = client.get("/api/scans/export/pdf")
+    assert resp.status_code in (401, 403)
+
+
+def test_bulk_pdf_export_empty_history(client):
+    token = _register_and_token(client, "bulkempty@example.com")
+    resp = client.get("/api/scans/export/pdf", headers={"Authorization": f"Bearer {token}"})
+    assert resp.status_code == 200
+    assert resp.headers["content-type"] == "application/pdf"
+    assert resp.content.startswith(b"%PDF")
+
+
+def _pdf_text(content: bytes) -> str:
+    from io import BytesIO
+    from pypdf import PdfReader
+    reader = PdfReader(BytesIO(content))
+    return "\n".join(page.extract_text() for page in reader.pages)
+
+
+def test_bulk_pdf_export_lists_all_scans(client):
+    token = _register_and_token(client, "bulkuser@example.com")
+    headers = {"Authorization": f"Bearer {token}"}
+
+    client.post("/api/scan/save", json={"url": "http://example.com", "website_name": "Example HTTP"}, headers=headers)
+    client.post("/api/scan/save", json={"url": "https://example.com", "website_name": "Example HTTPS"}, headers=headers)
+
+    resp = client.get("/api/scans/export/pdf", headers=headers)
+    assert resp.status_code == 200
+    assert resp.content.startswith(b"%PDF")
+
+    text = _pdf_text(resp.content)
+    assert text.count("example.com") == 2
+    assert "Récapitulatif de 2 scan(s)" in text
+
+
+def test_bulk_pdf_export_scoped_to_owner(client):
+    token_a = _register_and_token(client, "bulk-owner-a@example.com")
+    token_b = _register_and_token(client, "bulk-owner-b@example.com")
+
+    client.post(
+        "/api/scan/save",
+        json={"url": "https://example.com", "website_name": "Example"},
+        headers={"Authorization": f"Bearer {token_a}"},
+    )
+
+    resp = client.get("/api/scans/export/pdf", headers={"Authorization": f"Bearer {token_b}"})
+    assert resp.status_code == 200
+    # owner B has no scans of their own — PDF should not mention owner A's URL
+    text = _pdf_text(resp.content)
+    assert "example.com" not in text
+    assert "Récapitulatif de 0 scan(s)" in text
